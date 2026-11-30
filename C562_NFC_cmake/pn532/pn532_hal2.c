@@ -13,9 +13,16 @@ static uint8_t pn532_ndef_read_workspace[PN532_CLASSIC1K_NDEF_CAPACITY];
 static uint8_t pn532_ndef_original_workspace[PN532_CLASSIC1K_NDEF_CAPACITY];
 static uint8_t pn532_ndef_updated_workspace[PN532_CLASSIC1K_NDEF_CAPACITY];
 static uint8_t pn532_ndef_block_map[45U];
+/* Shared Type 4 workspaces keep nested APDU frames off the MCU stack. */
+static uint8_t pn532_exchange_frame[260U];
+static uint8_t pn532_type4_command[260U];
+static uint8_t pn532_type4_response[264U];
+static uint8_t pn532_type4_cc[128U];
+static uint8_t pn532_type4_write_apdu[245U];
+static uint8_t pn532_type4_verify_buffer[240U];
 
 static int pn532_exchange(pn532_hal2_t *dev, const uint8_t *data, uint8_t data_length,
-                          uint8_t *response, uint8_t response_length);
+                          uint8_t *response, uint16_t response_length);
 
 static void pn532_log(pn532_hal2_t *dev, const char *text)
 {
@@ -253,11 +260,12 @@ const char *pn532_result_string(pn532_result_t result)
         case PN532_RESULT_TAG_MISMATCH: return "tag UID changed";
         case PN532_RESULT_NDEF_MISMATCH: return "unsafe or unsupported NDEF layout";
         case PN532_RESULT_WRITE_VERIFY: return "write verification failed";
-        case PN532_RESULT_NDEF_NOT_FOUND: return "no NDEF TLV found";
+        case PN532_RESULT_NDEF_NOT_FOUND: return "NDEF application or file not found";
         case PN532_RESULT_BUFFER_TOO_SMALL: return "buffer or tag capacity too small";
         case PN532_RESULT_UNSUPPORTED_TAG: return "tag type not supported for NDEF memory access";
         case PN532_RESULT_NDEF_TEXT_NOT_FOUND: return "no NDEF Text record found";
         case PN532_RESULT_UNSUPPORTED_ENCODING: return "UTF-16 NDEF Text is unsupported";
+        case PN532_RESULT_NDEF_URI_NOT_FOUND: return "no NDEF URI record found";
         default: return "unknown PN532 result";
     }
 }
@@ -348,23 +356,31 @@ int pn532_sam_configuration(pn532_hal2_t *dev)
 }
 
 static int pn532_exchange(pn532_hal2_t *dev, const uint8_t *data, uint8_t data_length,
-                          uint8_t *response, uint8_t response_length)
+                          uint8_t *response, uint16_t response_length)
 {
     if (dev == NULL || dev->i2c == NULL || data == NULL || response == NULL ||
-        data_length < 2U || data_length + 7U > sizeof(((uint8_t[32]){0})) ||
+        data_length < 2U || data_length + 7U > 260U ||
         response_length < 10U)
         return PN532_RESULT_INVALID_ARGUMENT;
     hal_i2c_handle_t *i2c = dev->i2c;
-    uint8_t frame[32], ack[7], ready, sum = 0U;
+    uint8_t ack[7], ready, sum = 0U;
     uint8_t frame_length = data_length + 7U;
 
-    frame[0] = 0x00U; frame[1] = 0x00U; frame[2] = 0xFFU;
-    frame[3] = data_length; frame[4] = (uint8_t)(0U - data_length);
-    for (uint8_t i = 0; i < data_length; i++) { frame[5 + i] = data[i]; sum += data[i]; }
-    frame[5 + data_length] = (uint8_t)(0U - sum);
-    frame[6 + data_length] = 0x00U;
+    pn532_exchange_frame[0] = 0x00U; pn532_exchange_frame[1] = 0x00U;
+    pn532_exchange_frame[2] = 0xFFU;
+    pn532_exchange_frame[3] = data_length;
+    pn532_exchange_frame[4] = (uint8_t)(0U - data_length);
+    for (uint8_t i = 0; i < data_length; i++)
+    {
+        pn532_exchange_frame[5U + i] = data[i];
+        sum += data[i];
+    }
+    pn532_exchange_frame[5U + data_length] = (uint8_t)(0U - sum);
+    pn532_exchange_frame[6U + data_length] = 0x00U;
 
-    hal_status_t hal_result = HAL_I2C_MASTER_Transmit(i2c, (dev->address_7bit << 1), frame, frame_length, dev->timeout_ms);
+    hal_status_t hal_result = HAL_I2C_MASTER_Transmit(i2c, (dev->address_7bit << 1),
+                                                       pn532_exchange_frame, frame_length,
+                                                       dev->timeout_ms);
     if (hal_result != HAL_OK)
         return pn532_hal_result(hal_result);
 
@@ -689,6 +705,174 @@ static int pn532_find_ndef_tlv(const uint8_t *data, uint16_t capacity,
     return PN532_RESULT_NDEF_NOT_FOUND;
 }
 
+/* Send one ISO-DEP APDU through the PN532 and validate the APDU status word. */
+static int pn532_type4_apdu(pn532_hal2_t *dev, const uint8_t *apdu,
+                            uint8_t apdu_length, uint8_t expected_data_length,
+                            uint8_t *data_out)
+{
+    uint8_t *command = pn532_type4_command;
+    uint8_t *response = pn532_type4_response;
+    if (apdu == NULL || apdu_length == 0U || expected_data_length < 2U ||
+        (expected_data_length > 2U && data_out == NULL) ||
+        (uint16_t)apdu_length + 3U > sizeof(pn532_type4_command) ||
+        (uint16_t)expected_data_length + 11U > sizeof(pn532_type4_response))
+        return PN532_RESULT_INVALID_ARGUMENT;
+
+    command[0] = 0xD4U;
+    command[1] = 0x40U;
+    command[2] = 0x01U;
+    memcpy(&command[3], apdu, apdu_length);
+    uint16_t response_length = (uint16_t)expected_data_length + 11U;
+    int result = pn532_exchange(dev, command, (uint8_t)(apdu_length + 3U),
+                                response, response_length);
+    if (result != PN532_RESULT_OK)
+        return result;
+    if (response[8] != 0U || response[4] != (uint8_t)(expected_data_length + 3U))
+        return PN532_RESULT_PROTOCOL;
+
+    const uint8_t *apdu_response = &response[9];
+    uint8_t sw1 = apdu_response[expected_data_length - 2U];
+    uint8_t sw2 = apdu_response[expected_data_length - 1U];
+    if (sw1 != 0x90U || sw2 != 0x00U)
+    {
+        if (sw1 == 0x69U && (sw2 == 0x82U || sw2 == 0x85U))
+            return PN532_RESULT_AUTHENTICATION;
+        if (sw1 == 0x6AU && sw2 == 0x82U)
+            return PN532_RESULT_NDEF_NOT_FOUND;
+        return PN532_RESULT_PROTOCOL;
+    }
+    if (data_out != NULL && expected_data_length > 2U)
+        memcpy(data_out, apdu_response, expected_data_length - 2U);
+    return PN532_RESULT_OK;
+}
+
+static int pn532_type4_select_application(pn532_hal2_t *dev)
+{
+    static const uint8_t apdu[] = {
+        0x00U, 0xA4U, 0x04U, 0x00U, 0x07U,
+        0xD2U, 0x76U, 0x00U, 0x00U, 0x85U, 0x01U, 0x01U, 0x00U
+    };
+    return pn532_type4_apdu(dev, apdu, sizeof(apdu), 2U, NULL);
+}
+
+/* Read the Capability Container and locate the NDEF file and access rights. */
+static int pn532_type4_select_ndef_file(pn532_hal2_t *dev, uint16_t *file_id,
+                                        uint16_t *file_size, uint16_t *max_read,
+                                        uint16_t *max_write, uint8_t *read_access,
+                                        uint8_t *write_access)
+{
+    static const uint8_t select_cc[] = {0x00U, 0xA4U, 0x00U, 0x0CU, 0x02U, 0xE1U, 0x03U};
+    uint8_t apdu[5] = {0x00U, 0xB0U, 0x00U, 0x00U, 0x02U};
+    uint8_t cc_length_bytes[2];
+    int result = pn532_type4_select_application(dev);
+    if (result != PN532_RESULT_OK)
+        return result;
+    result = pn532_type4_apdu(dev, select_cc, sizeof(select_cc), 2U, NULL);
+    if (result != PN532_RESULT_OK)
+        return result;
+    result = pn532_type4_apdu(dev, apdu, sizeof(apdu), 4U, cc_length_bytes);
+    if (result != PN532_RESULT_OK)
+        return result;
+
+    uint16_t cc_length = ((uint16_t)cc_length_bytes[0] << 8) | cc_length_bytes[1];
+    if (cc_length < 15U || cc_length > 128U)
+        return PN532_RESULT_PROTOCOL;
+    uint8_t *cc = pn532_type4_cc;
+    apdu[2] = 0x00U;
+    apdu[3] = 0x00U;
+    apdu[4] = (uint8_t)cc_length;
+    result = pn532_type4_apdu(dev, apdu, sizeof(apdu), (uint8_t)(cc_length + 2U), cc);
+    if (result != PN532_RESULT_OK)
+        return result;
+    if ((((uint16_t)cc[0] << 8) | cc[1]) != cc_length)
+        return PN532_RESULT_PROTOCOL;
+
+    *max_read = ((uint16_t)cc[3] << 8) | cc[4];
+    *max_write = ((uint16_t)cc[5] << 8) | cc[6];
+    for (uint16_t offset = 7U; offset + 2U <= cc_length; )
+    {
+        uint8_t type = cc[offset++];
+        if (type == 0x00U)
+            continue;
+        if (type == 0xFEU)
+            break;
+        uint8_t length = cc[offset++];
+        if ((uint16_t)(offset + length) > cc_length)
+            return PN532_RESULT_PROTOCOL;
+        if (type == 0x04U && length == 6U)
+        {
+            *file_id = ((uint16_t)cc[offset] << 8) | cc[offset + 1U];
+            *file_size = ((uint16_t)cc[offset + 2U] << 8) | cc[offset + 3U];
+            *read_access = cc[offset + 4U];
+            *write_access = cc[offset + 5U];
+            uint8_t select_file[7];
+            select_file[0] = 0x00U;
+            select_file[1] = 0xA4U;
+            select_file[2] = 0x00U;
+            select_file[3] = 0x0CU;
+            select_file[4] = 0x02U;
+            select_file[5] = (uint8_t)(*file_id >> 8);
+            select_file[6] = (uint8_t)*file_id;
+            return pn532_type4_apdu(dev, select_file, sizeof(select_file), 2U, NULL);
+        }
+        offset = (uint16_t)(offset + length);
+    }
+    return PN532_RESULT_NDEF_NOT_FOUND;
+}
+
+static int pn532_type4_read_binary(pn532_hal2_t *dev, uint16_t offset,
+                                   uint8_t length, uint8_t *data_out)
+{
+    uint8_t apdu[5] = {0x00U, 0xB0U, (uint8_t)(offset >> 8), (uint8_t)offset, length};
+    return pn532_type4_apdu(dev, apdu, sizeof(apdu), (uint8_t)(length + 2U), data_out);
+}
+
+static int pn532_type4_read_ndef(pn532_hal2_t *dev, uint8_t *message,
+                                 uint16_t capacity, uint16_t *message_length)
+{
+    uint16_t file_id, file_size, max_read, max_write;
+    uint8_t read_access, write_access, nlen_bytes[2];
+    int result = pn532_type4_select_ndef_file(dev, &file_id, &file_size,
+                                              &max_read, &max_write,
+                                              &read_access, &write_access);
+    (void)file_id;
+    (void)max_write;
+    (void)write_access;
+    if (result != PN532_RESULT_OK)
+        return result;
+    if (read_access != 0U)
+        return PN532_RESULT_AUTHENTICATION;
+    if (file_size < 2U)
+        return PN532_RESULT_PROTOCOL;
+    result = pn532_type4_read_binary(dev, 0U, 2U, nlen_bytes);
+    if (result != PN532_RESULT_OK)
+        return result;
+    uint16_t ndef_length = ((uint16_t)nlen_bytes[0] << 8) | nlen_bytes[1];
+    if (ndef_length > file_size - 2U)
+        return PN532_RESULT_PROTOCOL;
+    if (capacity < ndef_length)
+        return PN532_RESULT_BUFFER_TOO_SMALL;
+
+    uint16_t offset = 0U;
+    while (offset < ndef_length)
+    {
+        uint16_t chunk = (uint16_t)(ndef_length - offset);
+        if (chunk > max_read)
+            chunk = max_read;
+        if (chunk > 240U)
+            chunk = 240U;
+        if (chunk == 0U)
+            return PN532_RESULT_PROTOCOL;
+        result = pn532_type4_read_binary(dev, (uint16_t)(offset + 2U),
+                                         (uint8_t)chunk, &message[offset]);
+        if (result != PN532_RESULT_OK)
+            return result;
+        offset = (uint16_t)(offset + chunk);
+    }
+    *message_length = ndef_length;
+    return PN532_RESULT_OK;
+}
+
 int pn532_read_ndef_message(pn532_hal2_t *dev, const pn532_tag_info_t *tag,
                             uint8_t key_command, uint8_t *message,
                             uint16_t capacity, uint16_t *message_length)
@@ -696,6 +880,10 @@ int pn532_read_ndef_message(pn532_hal2_t *dev, const pn532_tag_info_t *tag,
     if (dev == NULL || tag == NULL || message == NULL || message_length == NULL)
         return PN532_RESULT_INVALID_ARGUMENT;
     *message_length = 0U;
+    if (tag->type == PN532_TAG_ISO14443_4)
+        return pn532_type4_read_ndef(dev, message, capacity, message_length);
+    if (tag->type != PN532_TAG_MIFARE_CLASSIC_1K)
+        return PN532_RESULT_UNSUPPORTED_TAG;
     int result = pn532_collect_classic1k_data(dev, tag, key_command,
                                               pn532_ndef_read_workspace,
                                               pn532_ndef_block_map);
@@ -801,15 +989,197 @@ int pn532_ndef_message_to_text(const uint8_t *message, uint16_t message_length,
     return PN532_RESULT_OK;
 }
 
+int pn532_ndef_message_to_uri(const uint8_t *message, uint16_t message_length,
+                              char *uri, uint16_t capacity,
+                              uint16_t *uri_length)
+{
+    static const char *const uri_prefixes[] = {
+        "", "http://www.", "https://www.", "http://", "https://", "tel:",
+        "mailto:", "ftp://anonymous:anonymous@", "ftp://ftp.", "ftps://",
+        "sftp://", "smb://", "nfs://", "ftp://", "dav://", "news:",
+        "telnet://", "imap:", "rtsp://", "urn:", "pop:", "sip:",
+        "sips:", "tftp:", "btspp://", "btl2cap://", "btgoep://",
+        "tcpobex://", "irdaobex://", "file://", "urn:epc:id:",
+        "urn:epc:tag:", "urn:epc:pat:", "urn:epc:raw:", "urn:epc:", "urn:nfc:"
+    };
+    if (message == NULL || uri == NULL || uri_length == NULL || capacity == 0U)
+        return PN532_RESULT_INVALID_ARGUMENT;
+    *uri_length = 0U;
+    uri[0] = '\0';
+
+    uint16_t offset = 0U;
+    uint8_t found_uri = 0U;
+    while (offset < message_length)
+    {
+        if ((uint16_t)(message_length - offset) < 2U)
+            return PN532_RESULT_PROTOCOL;
+        uint8_t header = message[offset++];
+        uint8_t type_length = message[offset++];
+        if ((header & 0x20U) != 0U)
+            return PN532_RESULT_PROTOCOL;
+
+        uint32_t payload_length;
+        if ((header & 0x10U) != 0U)
+        {
+            if (offset >= message_length)
+                return PN532_RESULT_PROTOCOL;
+            payload_length = message[offset++];
+        }
+        else
+        {
+            if ((uint16_t)(message_length - offset) < 4U)
+                return PN532_RESULT_PROTOCOL;
+            payload_length = ((uint32_t)message[offset] << 24) |
+                             ((uint32_t)message[offset + 1U] << 16) |
+                             ((uint32_t)message[offset + 2U] << 8) |
+                             message[offset + 3U];
+            offset += 4U;
+        }
+
+        uint8_t id_length = 0U;
+        if ((header & 0x08U) != 0U)
+        {
+            if (offset >= message_length)
+                return PN532_RESULT_PROTOCOL;
+            id_length = message[offset++];
+        }
+        if ((uint32_t)offset + type_length + id_length + payload_length > message_length)
+            return PN532_RESULT_PROTOCOL;
+
+        const uint8_t *type = &message[offset];
+        const uint8_t *payload = &message[offset + type_length + id_length];
+        if ((header & 0x07U) == 0x01U && type_length == 1U && type[0] == (uint8_t)'U')
+        {
+            if (payload_length == 0U)
+                return PN532_RESULT_PROTOCOL;
+            uint8_t prefix_code = payload[0];
+            if (prefix_code >= (sizeof(uri_prefixes) / sizeof(uri_prefixes[0])))
+                return PN532_RESULT_UNSUPPORTED_ENCODING;
+            const char *prefix = uri_prefixes[prefix_code];
+            uint32_t prefix_length = strlen(prefix);
+            uint32_t suffix_length = payload_length - 1U;
+            uint32_t separator_length = found_uri != 0U ? 1U : 0U;
+            uint32_t required = separator_length + prefix_length + suffix_length;
+            if (required > (uint32_t)(capacity - 1U - *uri_length))
+                return PN532_RESULT_BUFFER_TOO_SMALL;
+            if (found_uri != 0U)
+                uri[(*uri_length)++] = '\n';
+            memcpy(&uri[*uri_length], prefix, prefix_length);
+            *uri_length = (uint16_t)(*uri_length + prefix_length);
+            memcpy(&uri[*uri_length], &payload[1U], suffix_length);
+            *uri_length = (uint16_t)(*uri_length + suffix_length);
+            uri[*uri_length] = '\0';
+            found_uri = 1U;
+        }
+
+        offset = (uint16_t)(offset + type_length + id_length + payload_length);
+        if ((header & 0x40U) != 0U)
+            break;
+    }
+    return found_uri != 0U ? PN532_RESULT_OK : PN532_RESULT_NDEF_URI_NOT_FOUND;
+}
+
 int pn532_write_ndef_message(pn532_hal2_t *dev, const pn532_tag_info_t *tag,
                              uint8_t key_command, const uint8_t *message,
                              uint16_t message_length)
 {
-    if (dev == NULL || tag == NULL || message == NULL || message_length == 0U ||
-        message_length > PN532_CLASSIC1K_NDEF_CAPACITY)
+    if (dev == NULL || tag == NULL || message == NULL || message_length == 0U)
         return PN532_RESULT_INVALID_ARGUMENT;
+    if (tag->type == PN532_TAG_ISO14443_4)
+    {
+        uint16_t file_id, file_size, max_read, max_write;
+        uint8_t read_access, write_access;
+        int type4_result = pn532_type4_select_ndef_file(dev, &file_id, &file_size,
+                                                        &max_read, &max_write,
+                                                        &read_access, &write_access);
+        (void)file_id;
+        (void)max_read;
+        (void)read_access;
+        if (type4_result != PN532_RESULT_OK)
+            return type4_result;
+        if (write_access != 0U)
+            return PN532_RESULT_AUTHENTICATION;
+        if (file_size < 2U || message_length > file_size - 2U)
+            return PN532_RESULT_BUFFER_TOO_SMALL;
+
+        uint16_t chunk_limit = max_write;
+        if (chunk_limit > 240U)
+            chunk_limit = 240U;
+        if (chunk_limit == 0U)
+            return PN532_RESULT_PROTOCOL;
+
+        uint8_t *apdu = pn532_type4_write_apdu;
+        apdu[0] = 0x00U;
+        apdu[1] = 0xD6U;
+        apdu[2] = 0x00U;
+        apdu[3] = 0x00U;
+        apdu[4] = 0x02U;
+        apdu[5] = 0U;
+        apdu[6] = 0U;
+        type4_result = pn532_type4_apdu(dev, apdu, 7U, 2U, NULL);
+        if (type4_result != PN532_RESULT_OK)
+            return type4_result;
+
+        uint16_t offset = 0U;
+        while (offset < message_length)
+        {
+            uint16_t chunk = (uint16_t)(message_length - offset);
+            if (chunk > chunk_limit)
+                chunk = chunk_limit;
+            apdu[0] = 0x00U;
+            apdu[1] = 0xD6U;
+            apdu[2] = (uint8_t)((offset + 2U) >> 8);
+            apdu[3] = (uint8_t)(offset + 2U);
+            apdu[4] = (uint8_t)chunk;
+            memcpy(&apdu[5], &message[offset], chunk);
+            type4_result = pn532_type4_apdu(dev, apdu, (uint8_t)(chunk + 5U), 2U, NULL);
+            if (type4_result != PN532_RESULT_OK)
+                return type4_result;
+            offset = (uint16_t)(offset + chunk);
+        }
+
+        apdu[0] = 0x00U;
+        apdu[1] = 0xD6U;
+        apdu[2] = 0x00U;
+        apdu[3] = 0x00U;
+        apdu[4] = 0x02U;
+        apdu[5] = (uint8_t)(message_length >> 8);
+        apdu[6] = (uint8_t)message_length;
+        type4_result = pn532_type4_apdu(dev, apdu, 7U, 2U, NULL);
+        if (type4_result != PN532_RESULT_OK)
+            return type4_result;
+
+        uint8_t verify_length_bytes[2];
+        type4_result = pn532_type4_read_binary(dev, 0U, 2U, verify_length_bytes);
+        if (type4_result != PN532_RESULT_OK)
+            return type4_result;
+        if ((((uint16_t)verify_length_bytes[0] << 8) | verify_length_bytes[1]) != message_length)
+            return PN532_RESULT_WRITE_VERIFY;
+
+        uint16_t verify_offset = 0U;
+        while (verify_offset < message_length)
+        {
+            uint16_t chunk = (uint16_t)(message_length - verify_offset);
+            if (chunk > max_read)
+                chunk = max_read;
+            if (chunk > sizeof(pn532_type4_verify_buffer))
+                chunk = sizeof(pn532_type4_verify_buffer);
+            if (chunk == 0U)
+                return PN532_RESULT_PROTOCOL;
+            type4_result = pn532_type4_read_binary(dev, (uint16_t)(verify_offset + 2U),
+                                                   (uint8_t)chunk, pn532_type4_verify_buffer);
+            if (type4_result != PN532_RESULT_OK)
+                return type4_result;
+            if (memcmp(pn532_type4_verify_buffer, &message[verify_offset], chunk) != 0)
+                return PN532_RESULT_WRITE_VERIFY;
+            verify_offset = (uint16_t)(verify_offset + chunk);
+        }
+        return PN532_RESULT_OK;
+    }
     if (tag->type != PN532_TAG_MIFARE_CLASSIC_1K || tag->uid_length != 4U)
         return PN532_RESULT_UNSUPPORTED_TAG;
+    if (message_length > PN532_CLASSIC1K_NDEF_CAPACITY)
+        return PN532_RESULT_INVALID_ARGUMENT;
 
     uint8_t *original = pn532_ndef_original_workspace;
     uint8_t *updated = pn532_ndef_updated_workspace;

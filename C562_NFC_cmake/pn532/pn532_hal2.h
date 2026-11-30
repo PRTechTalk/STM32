@@ -102,6 +102,8 @@
 #define PN532_UID_MAX_LENGTH 10U
 /* Usable data bytes across the 45 data blocks of a MIFARE Classic 1K tag. */
 #define PN532_CLASSIC1K_NDEF_CAPACITY 720U
+/* Maximum NDEF message size supported for the M24SR64-Y Type 4 Tag file. */
+#define PN532_M24SR64Y_NDEF_CAPACITY 8190U
 
 /* -------------------------------------------------------------------------- */
 /* Return codes                                                               */
@@ -124,7 +126,8 @@ typedef enum {
     PN532_RESULT_BUFFER_TOO_SMALL = -11,
     PN532_RESULT_UNSUPPORTED_TAG = -12,
     PN532_RESULT_NDEF_TEXT_NOT_FOUND = -13,
-    PN532_RESULT_UNSUPPORTED_ENCODING = -14
+    PN532_RESULT_UNSUPPORTED_ENCODING = -14,
+    PN532_RESULT_NDEF_URI_NOT_FOUND = -15
 } pn532_result_t;
 
 /* -------------------------------------------------------------------------- */
@@ -219,7 +222,7 @@ int pn532_mifare_write_block(pn532_hal2_t *dev, uint8_t block, const uint8_t dat
 /* NDEF read, decode and write                                                */
 /* -------------------------------------------------------------------------- */
 
-/* Read all raw NDEF message bytes from a MIFARE Classic 1K tag. */
+/* Read all raw NDEF message bytes from MIFARE Classic 1K or ISO14443-4 Type 4 tags. */
 int pn532_read_ndef_message(pn532_hal2_t *dev, const pn532_tag_info_t *tag,
                             uint8_t key_command, uint8_t *message,
                             uint16_t capacity, uint16_t *message_length);
@@ -229,7 +232,12 @@ int pn532_ndef_message_to_text(const uint8_t *message, uint16_t message_length,
                                char *text, uint16_t capacity,
                                uint16_t *text_length);
 
-/* Write a complete raw NDEF message to a MIFARE Classic 1K tag. */
+/* Extract URI records from raw NDEF bytes and expand their URI identifier prefixes. */
+int pn532_ndef_message_to_uri(const uint8_t *message, uint16_t message_length,
+                              char *uri, uint16_t capacity,
+                              uint16_t *uri_length);
+
+/* Write a complete raw NDEF message to MIFARE Classic 1K or ISO14443-4 Type 4 tags. */
 int pn532_write_ndef_message(pn532_hal2_t *dev, const pn532_tag_info_t *tag,
                              uint8_t key_command, const uint8_t *message,
                              uint16_t message_length);

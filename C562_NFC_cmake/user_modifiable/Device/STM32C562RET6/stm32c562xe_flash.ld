@@ -19,7 +19,7 @@
 ENTRY(Reset_Handler)
 
 HEAP_SIZE = 0x200;
-STACK_SIZE = 0x800;
+STACK_SIZE = 0x1000;
 
 
 MEMORY
