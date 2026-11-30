@@ -1,5 +1,7 @@
 # STM32C562 PN532 NFC Reader
 
+Maintained by **PR TechTalk**. YouTube: [@prtechtalk416](https://www.youtube.com/@prtechtalk416).
+
 STM32CubeMX2 and STM32CubeIDE CMake example for communicating with an Elechouse PN532 V3 NFC module over I2C using the STM32 HAL2 API.
 
 ## Hardware

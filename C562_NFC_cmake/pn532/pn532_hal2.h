@@ -1,3 +1,9 @@
+/*
+ * PN532 HAL2 Driver
+ * Maintained by PR TechTalk
+ * YouTube: https://www.youtube.com/@prtechtalk416
+ */
+
 #ifndef PN532_HAL2_H
 #define PN532_HAL2_H
 

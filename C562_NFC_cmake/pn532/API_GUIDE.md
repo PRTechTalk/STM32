@@ -1,5 +1,7 @@
 # PN532 HAL2 API and integration guide
 
+Maintained by **PR TechTalk**. YouTube: [@prtechtalk416](https://www.youtube.com/@prtechtalk416).
+
 Updated 2026-11-30. Keep this guide synchronized with changes to the public header, configuration, return values and example application.
 
 This driver communicates with a PN532 over blocking STM32 HAL2 I2C calls. Its application-facing API separates UID detection, tag information, NDEF message read and NDEF message write. The current NDEF memory implementation supports MIFARE Classic 1K. The implementation was developed on NUCLEO-C562RE with STM32CubeMX2 and STM32CubeIDE. Other STM32 families require compatible HAL2 headers and functions.
@@ -19,7 +21,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 The driver includes `stm32_hal.h`. Enable the HAL2 I2C module in CubeMX2. The optional demonstration also requires HAL2 UART. The original soonuse `pn532.c` and `pn532.h` are not dependencies.
 
-The project also has a board-specific I2C recovery helper in `i2c_bus_recovery.c` and `.h`. The selected CubeMX2 I2C instance is controlled by `PN532_I2C_INSTANCE` in `pn532_hal2.h`; the helper obtains the matching generated handle/init/deinit functions and recovers the configured SCL/SDA pins. The recovery implementation is not part of the portable PN532 protocol itself.
+The project also has an optional board-specific I2C recovery helper in `pn532/i2c_bus_recovery.c` and `.h`. The selected CubeMX2 I2C instance is controlled by `PN532_I2C_INSTANCE` in `pn532_hal2.h`; the helper obtains the matching generated handle/init/deinit functions and recovers the configured SCL/SDA pins. The recovery implementation is not part of the portable PN532 protocol itself.
 
 ## Hardware and CubeMX2 configuration
 

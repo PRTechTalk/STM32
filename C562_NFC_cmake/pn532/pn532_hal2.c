@@ -1,3 +1,9 @@
+/*
+ * PN532 HAL2 Driver implementation
+ * Maintained by PR TechTalk
+ * YouTube: https://www.youtube.com/@prtechtalk416
+ */
+
 #include "pn532_hal2.h"
 #include <stdio.h>
 #include <string.h>

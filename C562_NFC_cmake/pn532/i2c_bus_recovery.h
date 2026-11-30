@@ -1,3 +1,9 @@
+/*
+ * PN532 I2C bus recovery helper
+ * Maintained by PR TechTalk
+ * YouTube: https://www.youtube.com/@prtechtalk416
+ */
+
 #ifndef I2C_BUS_RECOVERY_H
 #define I2C_BUS_RECOVERY_H
 
