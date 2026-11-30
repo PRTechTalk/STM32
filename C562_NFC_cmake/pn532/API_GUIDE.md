@@ -171,6 +171,8 @@ Set the definition to 0 or remove it when using individual API calls in your app
 
 ## Diagnostics and current limits
 
+For the NUCLEO-C562RE example, reserve 2 KiB of stack in the linker script (`STACK_SIZE = 0x800`). A 1 KiB setting (`0x400`) produced `CFSR.STKOF` during the MIFARE Classic NDEF-read path in this project. `STKOF` indicates stack overflow on Cortex-M33; increase the application stack reservation if this fault occurs. The linker script is application-specific and is not included in this standalone driver. Other boards and call paths require their own stack sizing.
+
 The demo prints the raw HAL status of the initial I2C probe and the shifted address argument. Use the HAL status definitions supplied with the target project when interpreting this hexadecimal value.
 
 In this C5 HAL2 version, `0x5A5A5A5A` is `HAL_TIMEOUT`. The example application's startup failure path prints PB6/SCL and PB7/SDA levels after the demo returns. These board-specific checks belong to main.c and should be adapted when porting. Idle I2C lines normally read HIGH. A LOW level can indicate a held bus, missing pull-ups or a connection/power problem and needs electrical verification.

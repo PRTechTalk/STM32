@@ -28,6 +28,10 @@ Tag type labels inferred from SAK are estimates. NDEF memory operations currentl
 
 The example configuration defaults to I2C1, PB6/SCL and PB7/SDA, and the PN532 7-bit address `0x24`. The driver shifts the address for HAL2 I2C calls.
 
+## Memory and stack sizing
+
+For the NUCLEO-C562RE example, reserve 2 KiB of stack in the linker script (`STACK_SIZE = 0x800`). During this project's MIFARE Classic NDEF-read integration, a 1 KiB setting (`0x400`) produced the Cortex-M33 `STKOF` stack-overflow fault. The linker script is part of the application project and is not included in this driver-only repository. Treat 2 KiB as the reference setting for this example and size the stack for your own call paths and enabled features.
+
 ## Integration
 
 Add the driver to your CMake target:
