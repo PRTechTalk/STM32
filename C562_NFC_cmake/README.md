@@ -25,7 +25,7 @@ Use a common ground, compatible supply and suitable I2C pull-ups.
 - Readback verification after NDEF writes
 - Configurable I2C instance and MIFARE key, plus optional stuck-bus recovery
 
-The Type 4 path was hardware-verified with the ST M24SR64-Y. SAK-derived type labels remain estimates; ISO14443-4 detection alone does not identify a specific product. DESFire application/file operations are not implemented. The bundled generic API can read/write Type 4 NDEF, while the existing `main.c` UART demo is still centered on the Classic demo flow. See the [API guide](pn532/API_GUIDE.md) for the M24SR example and guards used before demo writes.
+The Type 4 path was hardware-verified with the ST M24SR64-Y. SAK-derived type labels remain estimates; ISO14443-4 detection alone does not identify a specific product. DESFire application/file operations are not implemented. The UART demo reads MIFARE Classic and M24SR64-Y NDEF. Classic writes are limited to the configured demo UID; the M24SR counter update requires the configured M24SR UID and a recognized original URI/Text pattern. See the [API guide](pn532/API_GUIDE.md) for details.
 
 ## Build
 

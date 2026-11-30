@@ -21,7 +21,7 @@ The reusable HAL2 driver provides firmware/SAM setup, UID/tag information, detec
 
 The M24SR64-Y test tag UID was `02 84 00 67 9D E0 09`. The test read a URI record decoding to `http://www.st.com/st25-demo` and a Text record beginning `PR TechTalk`. The test application increments a Text counter per tag presentation, retains the URI record, and verifies the full NDEF readback. A write is refused unless the known UID and recognized original URI/text pattern match. Counter `#7` was observed with successful full readback. Generic library writes are not UID-restricted; application code must perform its own authorization checks.
 
-The current standalone PN532 repo and this project's bundled `pn532` sources/API guide were synced with the tested Type 4 implementation. The older `C562_NFC_cmake/main.c` remains a Classic-focused demonstration; the dedicated M24SR counter test is in the separate local project above.
+The standalone PN532 repo and this STM32 project now include the Type 4-capable driver and the M24SR test application. `main.c` reads raw NDEF, decodes URI/Text records, and increments the M24SR Text counter only after UID and recognized-content checks. Classic `W` writes remain limited to the configured demo UID.
 
 ## Memory and HardFault finding
 
