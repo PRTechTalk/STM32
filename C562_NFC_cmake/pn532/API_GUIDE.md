@@ -68,9 +68,11 @@ For Type 4, the driver selects the NDEF application/file, reads the Capability C
 ```c
 pn532_tag_info_t tag;
 static uint8_t raw[PN532_M24SR64Y_NDEF_CAPACITY];
-static char decoded[PN532_M24SR64Y_NDEF_CAPACITY + 1U];
+char decoded_text[128];
+char decoded_uri[256];
 uint16_t raw_length = 0U;
-uint16_t decoded_length = 0U;
+uint16_t text_length = 0U;
+uint16_t uri_length = 0U;
 
 int result = pn532_card_detector_poll(&nfc, &tag);
 if (result == PN532_RESULT_OK)
@@ -80,12 +82,12 @@ if (result == PN532_RESULT_OK)
     if (result == PN532_RESULT_OK)
     {
         int text_result = pn532_ndef_message_to_text(raw, raw_length,
-                                                     decoded, sizeof(decoded),
-                                                     &decoded_length);
+                                                     decoded_text, sizeof(decoded_text),
+                                                     &text_length);
         int uri_result = pn532_ndef_message_to_uri(raw, raw_length,
-                                                   decoded, sizeof(decoded),
-                                                   &decoded_length);
-        /* Handle each decoder result according to the records in the message. */
+                                                   decoded_uri, sizeof(decoded_uri),
+                                                   &uri_length);
+        /* Handle each decoder result and its decoded output independently. */
     }
 }
 ```
