@@ -1,0 +1,15 @@
+# CMake build output
+/build/
+
+# IDE workspace-local metadata
+/.settings/
+
+# Common generated binaries and editor swap files
+*.elf
+*.hex
+*.bin
+*.map
+*.o
+*.d
+*~
+.DS_Store
