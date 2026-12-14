@@ -1,28 +1,38 @@
-# PR TechTalk STM32 Projects
+# STM32 projects | PR TechTalk
 
-Welcome to the STM32 project repository for the PR TechTalk YouTube channel.
+[PR TechTalk](https://prtechtalk.com) · [YouTube](https://www.youtube.com/@PRTechTalk) · [GitHub profile](https://github.com/PRTechTalk)
 
-This repository contains STM32 example projects, experiments, and tutorial code used in my videos.
-The newer projects are mainly developed with Visual Studio Code, STM32CubeMX, CMake, and the STM32 HAL.
-Older projects were created with STM32CubeIDE and STM32CubeMX.
+Choose a project below to open its source code or follow the matching video. For a first ThreadX project, start with the LED and work down to queues.
 
-## Projects
+## Boards and peripherals
 
-| Project | Description |
-|---|---|
-| [1_ThreadX_Blinky](./1_ThreadX_Blinky/) | Introductory ThreadX project with a simple LED blinky example. |
-| [2_ThreadX_Semaphore](./2_ThreadX_Semaphore/) | ThreadX example demonstrating task synchronization with a semaphore. |
-| [3_ThreadX_Mailbox](./3_ThreadX_Mailbox/) | ThreadX example demonstrating message exchange with a mailbox. |
-| [DTS_Sensor](./DTS_Sensor/) | STM32 project for working with a digital temperature sensor. |
-| [G071_LCD_RTC](./G071_LCD_RTC/) | STM32G071 project using an LCD together with the real-time clock. |
-| [HW264_C031](./HW264_C031/) | NUCLEO-C031C6 project driving an HW-262 four-digit seven-segment display and showing ADC values. |
-| [SD_Card_SPI_FatFs](./SD_Card_SPI_FatFs/) | SD card project using SPI and the FatFs file system. |
-| [ST67_U545_MG](./ST67_U545_MG/) | NUCLEO-U545RE-Q project integrating the Mongoose embedded networking library. |
-| [UART_Printf](./UART_Printf/) | NUCLEO-C562RE example created with STM32CubeMX2 and CMake. Redirects `printf` to USART2 and toggles the PA5 LED once per second. |
+| Source code | What you’ll build | YouTube |
+| --- | --- | --- |
+| [UART_Printf](./UART_Printf/) | Send `printf` output over USART2 on the NUCLEO-C562RE. | [Blinky to printf](https://youtu.be/3SWMCl9l7Vs) |
+| [DTS_Sensor](./DTS_Sensor/) | Read the digital temperature sensor on the STM32H563. | [Digital temperature sensor](https://youtu.be/Xm2t1_fpfiw) |
+| [G071_LCD_RTC](./G071_LCD_RTC/) | Display the STM32G071 real-time clock on an LCD. | [RTC setup](https://youtu.be/Nm-16YhCYl8) |
+| [HW264_C031](./HW264_C031/) | Show ADC values on the HW-262 shield’s four-digit display with a NUCLEO-C031C6. | [HW-262 connections](https://youtu.be/paYze69lQgA) |
+| [SD_Card_SPI_FatFs](./SD_Card_SPI_FatFs/) | Access an SD card over SPI with FatFs. | [SD card and FatFs](https://youtu.be/PBIm8BCnbyQ) |
 
-More projects will be added as new tutorials are published.
+## Networking and NFC
+
+| Source code | What you’ll build | Guide |
+| --- | --- | --- |
+| [MG_H563_AI](./MG_H563_AI/) | Control LEDs and read the user button from a browser using Ethernet and Mongoose on the NUCLEO-H563ZI. | [YouTube · Codex and Mongoose](https://youtu.be/Bh1sm-AfFyg) |
+| [ST67_U545_MG](./ST67_U545_MG/) | Add Wi-Fi to the NUCLEO-U545RE-Q with the ST67W611 and Mongoose. | [YouTube · Wi-Fi setup](https://youtu.be/CF4dNsSFIoA) |
+| [C562_NFC_cmake](./C562_NFC_cmake/) | Connect a PN532 NFC reader to the NUCLEO-C562RE over I²C. | [Wiring and build instructions](./C562_NFC_cmake/README.md) · [PN532 library](https://github.com/PRTechTalk/PN532) |
+
+## ThreadX in three steps
+
+| Source code | What you’ll learn | YouTube |
+| --- | --- | --- |
+| [1_ThreadX_Blinky](./1_ThreadX_Blinky/) | Run an LED blink task. | [Getting started](https://youtu.be/qHW6DUNluUg) |
+| [2_ThreadX_Semaphore](./2_ThreadX_Semaphore/) | Synchronize tasks with a semaphore. | [Semaphores](https://youtu.be/4i1ivZT68y0) |
+| [3_ThreadX_Mailbox](./3_ThreadX_Mailbox/) | Pass temperature readings between tasks with a queue. | [Queues](https://youtu.be/gnScZ1C3_u0) |
 
 ## Development Tools
+
+Newer examples use VS Code, CMake and STM32CubeMX or CubeMX2. Older examples use STM32CubeIDE and STM32CubeMX.
 
 The projects may use some or all of the following tools:
 
@@ -56,11 +66,14 @@ STM32/
 ├── 1_ThreadX_Blinky/
 ├── 2_ThreadX_Semaphore/
 ├── 3_ThreadX_Mailbox/
+├── C562_NFC_cmake/
 ├── DTS_Sensor/
 ├── G071_LCD_RTC/
 ├── HW264_C031/
+├── MG_H563_AI/
 ├── SD_Card_SPI_FatFs/
 ├── ST67_U545_MG/
+├── STL_Files/
 └── UART_Printf/
     ├── README.md
     ├── UART_Printf.ioc2
@@ -71,7 +84,7 @@ Build output and IDE-generated files are excluded using `.gitignore`.
 
 ## YouTube Channel
 
-Tutorials and project demonstrations are published on [PR TechTalk on YouTube](https://www.youtube.com/@prtechtalk416).
+Tutorials and project demonstrations are published on [PR TechTalk on YouTube](https://www.youtube.com/@PRTechTalk).
 
 ## Disclaimer
 
