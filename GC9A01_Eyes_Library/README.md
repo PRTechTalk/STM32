@@ -2,6 +2,10 @@
 
 Portable texture-based animated eyes for one or two GC9A01 round TFT panels. This repository contains the display transport driver, texture animation engine, STM32 HAL/HAL2 adapter, and a sample flash-resident asset. It is a library integration package, not a complete STM32 firmware project.
 
+## Quick start
+
+Follow [docs/API_QUICKSTART.md](docs/API_QUICKSTART.md) for a complete copyable example, from generated CubeMX2 handles to the main loop and manual eye poses.
+
 ## What the library expects
 
 Start with a working CubeMX2 project. Configure the MCU system clock, GPIO, SPI, DMA request/channel, DMA linkage, interrupts and IRQ handlers in CubeMX2. Generate the project and run its initialization before calling this library. The library validates SPI settings and DMA handle at startup. It does not initialize peripherals.
