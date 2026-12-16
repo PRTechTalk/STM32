@@ -1,0 +1,11 @@
+# Add library/gc9a01 first; links only the transport, not the legacy renderer.
+if(NOT TARGET gc9a01_driver)
+  message(FATAL_ERROR "Add library/gc9a01 before library/eyes")
+endif()
+add_library(eyes_texture STATIC eyes.c)
+target_include_directories(eyes_texture PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(eyes_texture PUBLIC gc9a01_driver)
+target_compile_features(eyes_texture PUBLIC c_std_11)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(eyes_texture PRIVATE -O2)
+endif()

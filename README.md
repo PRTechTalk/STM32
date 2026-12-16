@@ -4,6 +4,12 @@
 
 Choose a project below to open its source code or follow the matching video. For a first ThreadX project, start with the LED and work down to queues.
 
+## Displays and graphics
+
+| Source code | What you’ll build | Guide |
+| --- | --- | --- |
+| [GC9A01_Eyes_Library](./GC9A01_Eyes_Library/) | Add synchronized animated eyes to an existing CubeMX2 STM32 project using GC9A01 displays, SPI TX DMA and flash-resident Eye Studio assets. | [Library setup and API](./GC9A01_Eyes_Library/README.md) |
+
 ## Boards and peripherals
 
 | Source code | What you’ll build | YouTube |
