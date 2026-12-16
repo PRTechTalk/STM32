@@ -23,40 +23,244 @@ Two displays share SCK, MOSI, DC and reset. Each display has its own CS. MISO is
 - `examples/cubemx2_minimal` shows the small application-side binding and loop.
 
 
-## Add to an existing CubeMX2 CMake project
+## Add this library to your CubeMX2 project
 
-Copy this repository into your project or add it as a Git submodule. After `project(...)` in the application's top-level CMake file:
+These instructions add the eye library to a project that already builds. They do
+not create a new STM32 firmware project. First use CubeMX2 to configure and
+generate your own project, including its GPIO, SPI, DMA and interrupt setup.
+Build and flash that project once before adding the eye library.
 
-```cmake
-add_subdirectory(external/GC9A01_Eyes_Library/library/gc9a01)
-add_subdirectory(external/GC9A01_Eyes_Library/library/eyes)
-target_link_libraries(my_firmware PRIVATE eyes_texture)
-target_sources(my_firmware PRIVATE
-  external/GC9A01_Eyes_Library/ports/stm32/gc9a01_stm32.c
-  external/GC9A01_Eyes_Library/assets/studio_blue.c
-  lcd_display.c)
-target_include_directories(my_firmware PRIVATE
-  external/GC9A01_Eyes_Library/ports/stm32
-  external/GC9A01_Eyes_Library/assets)
+### 1. Put the library folder inside your project
+
+Download this repository as a ZIP and extract the folder named
+`GC9A01_Eyes_Library` into the folder that contains your project's top-level
+`CMakeLists.txt`.
+
+The folders should look similar to this:
+
+```text
+MyRobot/
+├── CMakeLists.txt                 <- your CubeMX2 project's file
+├── Core/
+├── Drivers/
+├── generated/                     <- names vary by CubeMX2 project
+├── GC9A01_Eyes_Library/           <- extracted library folder
+│   ├── library/
+│   ├── ports/
+│   └── assets/
+└── ...
 ```
 
-Replace paths and target names with those in the generated project. Do not add a separate firmware project from this package. Keep generated CubeMX2 sources in control of hardware initialization.
+You can choose another location, but then the paths in the CMake example below
+must match that location exactly.
 
-For HAL2, the adapter defaults to `stm32_hal.h`. For classic HAL, compile adapter users with `GC9A01_STM32_HAL2=0` and define `GC9A01_STM32_HAL_HEADER` as the generated family-wide HAL header.
+### 2. Find the application target name
+
+Open the top-level `CMakeLists.txt`. Find the line beginning with
+`add_executable(`. The word immediately after the opening parenthesis is the
+application target name. For example:
+
+```cmake
+add_executable(robot_firmware)
+```
+
+Here the target name is `robot_firmware`. You will use that exact name in the
+next step. Do not copy the example name `my_firmware` unless that is really the
+target in your file.
+
+### 3. Add the library to CMake
+
+In the same file, find `project(...)` and `add_executable(...)`. Add this block
+after the application target has been created. Replace `robot_firmware` with
+your target name if it is different.
+
+```cmake
+add_subdirectory(GC9A01_Eyes_Library/library/gc9a01)
+add_subdirectory(GC9A01_Eyes_Library/library/eyes)
+
+target_link_libraries(robot_firmware PRIVATE eyes_texture)
+
+target_sources(robot_firmware PRIVATE
+  GC9A01_Eyes_Library/ports/stm32/gc9a01_stm32.c
+  GC9A01_Eyes_Library/assets/studio_blue.c
+  lcd_display.c)
+
+target_include_directories(robot_firmware PRIVATE
+  GC9A01_Eyes_Library/ports/stm32
+  GC9A01_Eyes_Library/assets)
+```
+
+This tells CMake to compile the display driver, texture animation engine, STM32
+adapter and sample blue-eye asset, then link them into your firmware. The file
+`lcd_display.c` is your small application wrapper, copied from
+`GC9A01_Eyes_Library/examples/cubemx2_minimal/lcd_display.c` and adapted to your
+CubeMX2-generated handle and pin names. Add the matching
+`lcd_display.h` to your application include paths or keep it beside its C file.
+
+Do not add another `project(...)` or `add_executable(...)` for the library. Your
+existing CubeMX2 project remains the firmware project. The library only adds
+source files and CMake targets to it.
+
+After saving, run the usual CMake configure/build command in your IDE. If CMake
+reports that it cannot find `robot_firmware`, check the target name after
+`add_executable(...)`. If it cannot find a file under
+`GC9A01_Eyes_Library`, check that the folder is beside the top-level
+`CMakeLists.txt` or update the paths to its actual location.
+
+### 4. HAL version
+
+This library has been tested with STM32 HAL2. With HAL2, the adapter already
+includes `stm32_hal.h`, so no extra HAL setting is needed.
+
+Classic STM32 HAL1 uses family-specific header names. If your project uses HAL1,
+add these definitions to the application target in CMake. Replace
+`stm32f4xx_hal.h` with the family-wide header actually used by your project.
+
+```cmake
+target_compile_definitions(robot_firmware PRIVATE
+  GC9A01_STM32_HAL2=0
+  GC9A01_STM32_HAL_HEADER=\"stm32f4xx_hal.h\")
+```
+
+The example above is only for a project that uses the classic STM32 HAL1 API.
+Do not add it to a HAL2 project. HAL1 support must be built and checked with the
+specific STM32 family and HAL package used by your project.
+
+### 5. Keep hardware configuration in CubeMX2
+
+Configure clock, pins, SPI, DMA request/channel, DMA linkage and interrupt
+handlers in CubeMX2. Keep the generated initialization and IRQ source files in
+your application. This library uses the generated handles after initialization
+and does not configure or change the hardware.
 
 ## Minimal integration
 
-Use `examples/cubemx2_minimal/lcd_display.c` as the starting point. Bind the generated SPI handle and GPIO symbols in `gc9a01_stm32_t`. Set `panel_mask` to `GC9A01_LEFT` for one screen or `GC9A01_BOTH` for a pair. Call in this order:
+The library setup goes in two places in your firmware. The first file connects
+the CubeMX2 handles and starts the display. The second file calls that setup
+once and then lets the animation run.
 
-1. CubeMX2 generated system initialization.
-2. `GC9A01_STM32_CreateBus()`.
-3. `GC9A01_Init()`.
-4. `Eyes_Init()` with the chosen exported asset.
-5. Repeated `Eyes_Process()` calls from one task or the main loop.
+### File 1: `lcd_display.h`
 
-`Eyes_Process()` does bounded work and does not spin waiting for DMA. Call it regularly. Use `Eyes_NeedsService()` to decide when a bare-metal loop can sleep. Reserve SPI until `Eyes_IsIdle()` reports a frame boundary.
+Create this small header in your application. It lets `main.c` call the two
+functions implemented in `lcd_display.c`.
 
-The sample asset uses about 658 KiB of array data. Smaller 128-pixel textures reduce flash use. Generated C assets are immutable flash data and require no heap allocation.
+```c
+#ifndef LCD_DISPLAY_H
+#define LCD_DISPLAY_H
+#include "gc9a01.h"
+
+gc9a01_status_t LCD_DisplayInit(void);
+gc9a01_status_t LCD_DisplayProcess(void);
+
+#endif
+```
+
+### File 2: `lcd_display.c`
+
+Copy `examples/cubemx2_minimal/lcd_display.c` into your application and adapt
+the generated SPI and GPIO names. The example below is for two displays. For one
+display, change both occurrences of `GC9A01_BOTH` to `GC9A01_LEFT` and you can
+remove the right CS binding.
+
+```c
+#include "main.h"
+#include "mx_spi1.h"
+#include "mx_gpio_default.h"
+#include "gc9a01_stm32.h"
+#include "eyes.h"
+#include "studio_blue.h"
+#include "lcd_display.h"
+
+/* These names must match the handles and pin labels generated by CubeMX2. */
+static gc9a01_stm32_t display = {
+    .cs_left = {LCD_CS_LEFT_PORT, LCD_CS_LEFT_PIN},
+    .cs_right = {LCD_CS_RIGHT_PORT, LCD_CS_RIGHT_PIN},
+    .dc = {LCD_DC_PORT, LCD_DC_PIN},
+    .reset = {LCD_RST_PORT, LCD_RST_PIN},
+    .panel_mask = GC9A01_BOTH,
+    .use_dma = true
+};
+
+gc9a01_status_t LCD_DisplayInit(void)
+{
+    gc9a01_bus_t bus;
+    display.spi = mx_spi1_gethandle();
+
+    gc9a01_status_t result = GC9A01_STM32_CreateBus(&display, &bus);
+    if (result != GC9A01_OK) return result;
+
+    result = GC9A01_Init(&bus);
+    if (result != GC9A01_OK) return result;
+
+    const eyes_config_t eyes = {
+        .asset = &studio_blue,
+        .panel_mask = GC9A01_BOTH,
+        .fps = 25,
+        .automatic = true
+    };
+    return Eyes_Init(&eyes);
+}
+
+gc9a01_status_t LCD_DisplayProcess(void)
+{
+    return Eyes_Process();
+}
+```
+
+If your generated files use different names from `mx_spi1.h`,
+`mx_gpio_default.h`, `mx_spi1_gethandle()` or the `LCD_*` pin labels, replace
+them with the names shown in your generated project. Do not copy pin numbers
+from another board without checking your own CubeMX2 pin assignment.
+
+### File 3: `main.c`
+
+Keep CubeMX2's generated hardware initialization in place. Add the display
+initialization after that setup has completed. Call `LCD_DisplayProcess()`
+repeatedly from the main loop.
+
+```c
+#include "main.h"
+#include "lcd_display.h"
+
+int main(void)
+{
+    /* Keep the system initialization generated by CubeMX2. */
+    if (mx_system_init() != SYSTEM_OK) {
+        Error_Handler();
+    }
+
+    /* Start the GC9A01 driver and the eye animation once. */
+    if (LCD_DisplayInit() != GC9A01_OK) {
+        Error_Handler();
+    }
+
+    while (1) {
+        /* Advance one small rendering/DMA step. */
+        if (LCD_DisplayProcess() != GC9A01_OK) {
+            Error_Handler();
+        }
+
+        /* Other application work can run here. */
+        Application_Process();
+    }
+}
+```
+
+The names `mx_system_init()`, `SYSTEM_OK`, `Error_Handler()` and
+`Application_Process()` are examples. Keep the startup function and error
+handler generated by your own CubeMX2 project. If you have no other application
+work, remove the `Application_Process()` line.
+
+`LCD_DisplayInit()` calls the library functions in this order:
+
+1. `GC9A01_STM32_CreateBus()` connects the generated SPI and GPIO handles.
+2. `GC9A01_Init()` resets and initializes the display controller.
+3. `Eyes_Init()` selects the image asset and starts automatic motion.
+
+`LCD_DisplayProcess()` calls `Eyes_Process()`. Keep calling it from the main loop
+or one RTOS task. It returns while DMA transfers pixels, so other application
+work can run between calls. Do not call it from an interrupt. Avoid using the
+same SPI peripheral for another device until `Eyes_IsIdle()` returns true.
 
 ## Eye Studio attribution
 
