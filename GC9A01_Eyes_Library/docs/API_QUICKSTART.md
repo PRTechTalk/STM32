@@ -1,27 +1,114 @@
-# API Quick Start
+# Get animated GC9A01 eyes running
 
-This guide starts from an existing CubeMX2-generated STM32 application. It does
-not include a generated firmware project. CubeMX2 must already initialize the
-system clock, CS/DC/reset GPIO, SPI, SPI TX DMA, DMA linkage and required IRQs.
+This guide is written for makers who want to add animated eyes to an existing
+STM32 project. It assumes you can open and build a CubeMX2 project, but it
+explains each library step and gives code you can adapt by changing the names
+marked for your board.
 
-## 1. Add the source to your application
+This repository is a library, not a complete firmware project. It does not
+replace CubeMX2 and it does not contain a ready-to-flash project for a particular
+STM32 board.
 
-Add `library/gc9a01` then `library/eyes` with CMake and link `eyes_texture` to
-your firmware target. Compile `ports/stm32/gc9a01_stm32.c` and one exported
-asset C file into your application. Add include paths for `ports/stm32` and the
-asset directory. Do not compile `library/gc9a01/gc9a01_eyes.c` for this engine.
-See the CMake example in the repository README.
+## What you need before starting
 
-## 2. Bind generated handles and pins
+- An STM32 project created with CubeMX2 that already builds and flashes.
+- One or two GC9A01 round displays connected to the MCU.
+- CubeMX2-generated GPIO, SPI, DMA and interrupt setup for those displays.
+- A CMake-based project, because the library targets in this guide use CMake.
+- Enough flash for the selected image asset. The sample asset uses about 658 KiB.
 
-Replace the illustrative names below with the symbols CubeMX2 generated for your
-project. Set `GC9A01_LEFT` for one display. Use `GC9A01_BOTH` when both CS pins
-are connected.
+If the CubeMX2 project does not build on its own yet, get that working first.
+The library relies on its generated hardware initialization and IRQ handlers.
+
+## What CubeMX2 does and what this library does
+
+CubeMX2 configures the MCU pins, clocks, SPI peripheral, DMA request/channel,
+DMA-to-SPI link and interrupt handlers. Run CubeMX2's generated initialization
+before using the display library.
+
+The library sends commands and pixel data to the GC9A01, then animates the
+texture asset. It does not change pins or clock settings. The hardware setup
+checklist is in the main repository README. In particular, start with a
+conservative SPI clock and confirm that the selected DMA request and IRQ handlers
+match the MCU and generated HAL.
+
+## Step 1: Copy the library into your project
+
+A simple folder layout is:
+
+```text
+MyRobot/
+├── CubeMX2-generated project files
+├── CMakeLists.txt
+├── GC9A01_Eyes_Library/
+│   ├── library/
+│   ├── ports/
+│   └── assets/
+└── Core/ ...
+```
+
+You can instead add the repository as a Git submodule. If you have not used
+submodules before, downloading the repository ZIP and extracting it inside your
+project is sufficient to get started.
+
+## Step 2: Tell CMake which library files to build
+
+Open the top-level `CMakeLists.txt`, the one that contains `project(...)` and
+`add_executable(...)`. Add the following after the executable target has been
+created. Replace `my_firmware` with the target name used by your project. Replace
+`GC9A01_Eyes_Library` if you put the files in another folder.
+
+```cmake
+add_subdirectory(GC9A01_Eyes_Library/library/gc9a01)
+add_subdirectory(GC9A01_Eyes_Library/library/eyes)
+
+target_link_libraries(my_firmware PRIVATE eyes_texture)
+
+target_sources(my_firmware PRIVATE
+  GC9A01_Eyes_Library/ports/stm32/gc9a01_stm32.c
+  GC9A01_Eyes_Library/assets/studio_blue.c
+  lcd_display.c)
+
+target_include_directories(my_firmware PRIVATE
+  GC9A01_Eyes_Library/ports/stm32
+  GC9A01_Eyes_Library/assets)
+```
+
+Do not add `library/gc9a01/gc9a01_eyes.c`. That file belongs to the older
+procedural demo and is not needed by this texture engine.
+
+Reconfigure and build the project now. If CMake says it cannot find
+`my_firmware`, check the name after `add_executable(...)` in the generated
+CMake files. If it cannot find `gc9a01_stm32.h`, check the include directories
+above.
+
+## Step 3: Match the example pin names to your CubeMX2 project
+
+The example source file is `examples/cubemx2_minimal/lcd_display.c`. Copy it and
+its header into your application. It contains example names for SPI and GPIO.
+Your CubeMX2 project may use different names, so compare with the generated
+headers and replace these symbols:
+
+- `mx_spi1_gethandle()` with the generated function that returns your SPI handle.
+- `LCD_CS_LEFT_*`, `LCD_CS_RIGHT_*`, `LCD_DC_*` and `LCD_RST_*` with your
+  generated GPIO port and pin symbols.
+- `GC9A01_BOTH` with `GC9A01_LEFT` if only one display is connected.
+
+Do not guess pin assignments. Use the labels and pin mapping shown by your
+CubeMX2 project and board wiring.
+
+The reference NUCLEO-C5A3ZG example uses PB3 for SCK, PA7 for MOSI, PA10 for DC,
+PA8 for shared reset, PA0 for left CS and PB4 for right CS. Your board can use
+other valid pins selected in CubeMX2.
+
+## Step 4: Add the small application wrapper
+
+The example wrapper has two functions. `LCD_DisplayInit()` connects the
+CubeMX2-created handles to the library and starts the display. `LCD_DisplayProcess()`
+lets the animation make progress. Keep the `gc9a01_stm32_t` object in static or
+global storage so it stays alive after initialization.
 
 ```c
-#include "main.h"
-#include "mx_spi1.h"
-#include "mx_gpio_default.h"
 #include "gc9a01_stm32.h"
 #include "eyes.h"
 #include "studio_blue.h"
@@ -34,31 +121,17 @@ static gc9a01_stm32_t display = {
     .panel_mask = GC9A01_BOTH,
     .use_dma = true
 };
-```
 
-For one display, right CS is unused and `.panel_mask = GC9A01_LEFT`.
-The example C5 board uses PB3 for SCK, PA7 for MOSI, PA10 for DC, PA8 for
-reset, PA0 for left CS and PB4 for right CS. Other boards use their generated
-pins.
-
-## 3. Initialize after CubeMX2
-
-Call the display initialization after CubeMX2 has initialized GPIO, DMA and SPI.
-Then initialize the display controller and the texture engine.
-
-```c
-static gc9a01_status_t display_status;
-
-static gc9a01_status_t Display_Init(void)
+static gc9a01_status_t LCD_DisplayInit(void)
 {
     gc9a01_bus_t bus;
     display.spi = mx_spi1_gethandle();
 
-    display_status = GC9A01_STM32_CreateBus(&display, &bus);
-    if (display_status != GC9A01_OK) return display_status;
+    gc9a01_status_t result = GC9A01_STM32_CreateBus(&display, &bus);
+    if (result != GC9A01_OK) return result;
 
-    display_status = GC9A01_Init(&bus);
-    if (display_status != GC9A01_OK) return display_status;
+    result = GC9A01_Init(&bus);
+    if (result != GC9A01_OK) return result;
 
     const eyes_config_t config = {
         .asset = &studio_blue,
@@ -70,67 +143,83 @@ static gc9a01_status_t Display_Init(void)
 }
 ```
 
-For a single display, set `config.panel_mask = GC9A01_LEFT`. Keep the `display`
-structure alive after initialization because the STM32 callbacks refer to it.
-The asset is constant flash data and must also remain available.
+For one display, set `.panel_mask = GC9A01_LEFT` in both the `display` and
+`eyes_config_t` initializers. The right CS pin is not used.
 
-## 4. Service the animation
+## Step 5: Call it from the main loop
 
-Call `Eyes_Process()` regularly from the main loop or one RTOS task. It renders
-at most one strip or submits/polls a DMA operation per call. It does not busy
-wait for pixel DMA. Do not call it from an interrupt handler.
+First let CubeMX2 initialize the hardware. Then call `LCD_DisplayInit()` once.
+After that, call `LCD_DisplayProcess()` repeatedly.
 
 ```c
 int main(void)
 {
     if (mx_system_init() != SYSTEM_OK) Error_Handler();
-    if (Display_Init() != GC9A01_OK) Error_Handler();
+    if (LCD_DisplayInit() != GC9A01_OK) Error_Handler();
 
     while (1) {
-        if (Eyes_Process() != GC9A01_OK) Error_Handler();
+        if (LCD_DisplayProcess() != GC9A01_OK) Error_Handler();
         Application_Process();
     }
 }
 ```
 
-If no other application work is pending, `Eyes_NeedsService()` can be used to
-sleep between frames and DMA completions. The engine does not configure or
-enter low power mode itself. Keep this SPI instance reserved until
-`Eyes_IsIdle()` returns true at a frame boundary.
+Replace `mx_system_init()`, `SYSTEM_OK` and `Error_Handler()` with the startup
+names from your generated CubeMX2 project. Keep the rest of the generated
+initialization sequence in its original order.
 
-## 5. Control gaze, blink and pupil
+`Eyes_Process()` performs a small amount of work, then returns while DMA is
+working. This lets your application call other functions between display steps.
+Call the display process from the main loop or one RTOS task. Never call it from
+an interrupt. Keep other users off the same SPI peripheral until
+`Eyes_IsIdle()` reports that the current frame is complete.
 
-With automatic animation disabled, provide a synchronized pose. Gaze `x` is
--70..70, `y` is -60..60, blink is 0..256, and pupil scale is Q8 from 128 (0.5x)
-to 384 (1.5x). Set poses before a new frame. The pose is frozen during rendering.
+## Step 6: Try manual eye movement
+
+The default example uses automatic gaze and blinking. To control the pose from
+your application, set `.automatic = false` in `eyes_config_t`. Then use
+`Eyes_SetPose()` to set the shared gaze, blink and pupil size.
 
 ```c
-const eyes_config_t config = {
-    .asset = &studio_blue,
-    .panel_mask = GC9A01_BOTH,
-    .fps = 30,
-    .automatic = false
-};
-(void)Eyes_Init(&config);
 (void)Eyes_SetPose((eyes_pose_t){
-    .x = 20,
-    .y = -5,
-    .blink = 0,
-    .pupil = 256
+    .x = 20,       /* -70 to +70, left/right */
+    .y = -5,       /* -60 to +60, up/down */
+    .blink = 0,    /* 0 open, 256 closed */
+    .pupil = 256   /* Q8 scale: 256 means 1.0x */
 });
 ```
 
-Use `Eyes_SetAsset()` to switch to a different exported design at an idle frame
-boundary. Use `Eyes_GetStats()` to read completed frame count and render timing.
+Call `Eyes_SetPose()` before a frame starts. The renderer holds one pose steady
+for the whole frame so the two displays stay synchronized. Use
+`Eyes_SetAsset(&another_asset)` to change designs when the renderer is idle.
 
-## Common startup errors
+## What the public calls do
 
-- `GC9A01_NOT_READY` from the adapter usually means CubeMX2 initialization has
-  not run, SPI is not idle or the TX DMA handle is not linked.
-- `GC9A01_INVALID_ARGUMENT` can mean SPI is not master, 8-bit, mode 0, MSB first,
-  or the panel mask/pin bindings are invalid.
-- A DMA timeout requires checking generated DMA and SPI IRQ handlers, DMA
-  request mapping, DMA linkage and SPI end-of-transfer handling.
-- A dim white display calls for checking supply, ground, reset, DC, CS and MOSI.
+| Call | Purpose |
+|---|---|
+| `GC9A01_STM32_CreateBus()` | Connect generated STM32 SPI/GPIO handles to the portable driver and check basic SPI/DMA setup. |
+| `GC9A01_Init()` | Reset and initialize one or two GC9A01 controllers. This takes a short blocking time at startup. |
+| `Eyes_Init()` | Select an exported image asset, panel count, frame rate and automatic motion. |
+| `Eyes_Process()` | Advance rendering and DMA by one bounded step. Call repeatedly. |
+| `Eyes_SetPose()` | Set gaze, blink and pupil scale when automatic movement is off. |
+| `Eyes_SetAsset()` | Select a different exported design at an idle frame boundary. |
+| `Eyes_NeedsService()` | Check whether the renderer needs immediate attention. Useful before sleeping. |
+| `Eyes_IsIdle()` | Check whether the current frame is complete and shared SPI can be used. |
+| `Eyes_GetStats()` | Read the frame count and timing statistics. |
+| `GC9A01_GetDiagnostics()` | Read sticky SPI/DMA error counters when debugging. |
 
-See the CubeMX2 checklist and tested SCK notes in the repository README.
+## If the display does not work
+
+1. Check that the generated CubeMX2 project builds and runs without this library.
+2. Check the display power and ground against the module's actual specification.
+3. Check that both the MCU and display share ground.
+4. Check CS, DC and reset pin labels against the generated GPIO header and wiring.
+5. Check that display SCL is connected to SPI SCK and display SDA to SPI MOSI.
+6. Check that SPI is master, 8-bit, mode 0, MSB first, with software NSS.
+7. Check that SPI TX DMA is linked to the SPI handle and that generated DMA and SPI IRQ handlers are active.
+8. Reduce the SPI clock and try again. A clock working on one module and wire length may fail on another.
+9. Inspect the returned `gc9a01_status_t` and `GC9A01_GetDiagnostics()` in the debugger.
+
+A successful software build does not prove that the selected MCU pins, module
+voltage, SPI timing or DMA routing work on your hardware. Verify those items
+against your generated CubeMX2 project and board documentation.

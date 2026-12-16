@@ -4,7 +4,7 @@ Portable texture-based animated eyes for one or two GC9A01 round TFT panels. Thi
 
 ## Quick start
 
-Follow [docs/API_QUICKSTART.md](docs/API_QUICKSTART.md) for a complete copyable example, from generated CubeMX2 handles to the main loop and manual eye poses.
+Follow [docs/API_QUICKSTART.md](docs/API_QUICKSTART.md) for a beginner-oriented setup, a copyable example, API explanations and troubleshooting.
 
 ## What the library expects
 
