@@ -22,7 +22,6 @@ Two displays share SCK, MOSI, DC and reset. Each display has its own CS. MISO is
 - `assets/studio_blue.c/.h` is a sample Eye Studio export. JSON preserves its design settings.
 - `examples/cubemx2_minimal` shows the small application-side binding and loop.
 
-The procedural eye and instrument renderer is excluded from this package.
 
 ## Add to an existing CubeMX2 CMake project
 

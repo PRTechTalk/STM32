@@ -74,8 +74,8 @@ target_include_directories(my_firmware PRIVATE
   GC9A01_Eyes_Library/assets)
 ```
 
-Do not add `library/gc9a01/gc9a01_eyes.c`. That file belongs to the older
-procedural demo and is not needed by this texture engine.
+The texture engine uses `library/eyes/eyes.c`. The separate file
+`library/gc9a01/gc9a01_eyes.c` is not part of this setup.
 
 Reconfigure and build the project now. If CMake says it cannot find
 `my_firmware`, check the name after `add_executable(...)` in the generated
